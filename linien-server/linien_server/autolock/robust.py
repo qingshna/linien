@@ -161,9 +161,18 @@ class RobustAutolock:
         if time() - self._timeout_start_time > max(
             self._timeout_time_to_wait, min_time_to_wait
         ):
-            logger.error("Waited too long for autolock! Aborting")
+            logger.error("Waited too long for autolock!")
             self.stop_timeout()
-            self.parameters.task.value.exposed_stop()
+            task = self.parameters.task.value
+            if task is None:
+                return
+            # the autolock task decides whether to abort or to retry (if automatic
+            # relocking is enabled)
+            handle_timeout = getattr(task, "handle_lock_timeout", None)
+            if handle_timeout is not None:
+                handle_timeout()
+            else:
+                task.exposed_stop()
 
     def stop_timeout(self):
         self.parameters.ping.remove_callback(self.check_for_timeout)

@@ -33,6 +33,15 @@ class LockingPanel(QtWidgets.QWidget):
     auto_mode_activated: QtWidgets.QWidget
     abortLineSelection: QtWidgets.QPushButton
     auto_mode_not_activated: QtWidgets.QWidget
+    autoLockButton: QtWidgets.QPushButton
+    watch_lock_group: QtWidgets.QGroupBox
+    watchLockCheckbox: QtWidgets.QCheckBox
+    watchLockRedetectCheckbox: QtWidgets.QCheckBox
+    watchLockSettingsWidget: QtWidgets.QWidget
+    watchLockJumpSpinBox: QtWidgets.QDoubleSpinBox
+    watchLockErrorSpinBox: QtWidgets.QDoubleSpinBox
+    watchLockEdgeSpinBox: QtWidgets.QDoubleSpinBox
+    watchLockFramesSpinBox: QtWidgets.QSpinBox
     autoOffsetCheckbox: QtWidgets.QCheckBox
     autolock_mode_preference: QtWidgets.QComboBox
     selectLineToLock: QtWidgets.QPushButton
@@ -45,6 +54,7 @@ class LockingPanel(QtWidgets.QWidget):
     lock_status_container: LockStatusPanel
     controlSignalHistoryLengthSpinBox: CustomSpinBox
     lock_status: QtWidgets.QLabel
+    lock_status_details: QtWidgets.QLabel
     stopLockPushButton: QtWidgets.QPushButton
 
     def __init__(self, *args, **kwargs):
@@ -58,11 +68,21 @@ class LockingPanel(QtWidgets.QWidget):
         self.kdSpinBox.valueChanged.connect(self.kd_changed)
         self.lock_control_container.currentChanged.connect(self.lock_mode_changed)
 
+        self.autoLockButton.clicked.connect(self.start_auto_detect_lock)
         self.selectLineToLock.clicked.connect(self.start_autolock_selection)
         self.abortLineSelection.clicked.connect(self.stop_autolock_selection)
 
         self.manualLockButton.clicked.connect(self.start_manual_lock)
         self.autoOffsetCheckbox.stateChanged.connect(self.auto_offset_changed)
+
+        self.watchLockCheckbox.stateChanged.connect(self.watch_lock_changed)
+        self.watchLockRedetectCheckbox.stateChanged.connect(
+            self.watch_lock_redetect_changed
+        )
+        self.watchLockJumpSpinBox.valueChanged.connect(self.watch_lock_jump_changed)
+        self.watchLockErrorSpinBox.valueChanged.connect(self.watch_lock_error_changed)
+        self.watchLockEdgeSpinBox.valueChanged.connect(self.watch_lock_edge_changed)
+        self.watchLockFramesSpinBox.valueChanged.connect(self.watch_lock_frames_changed)
 
         self.pid_on_slow_strength.setKeyboardTracking(False)
         self.pid_on_slow_strength.valueChanged.connect(
@@ -84,6 +104,23 @@ class LockingPanel(QtWidgets.QWidget):
         param2ui(self.parameters.d, self.kdSpinBox)
 
         param2ui(self.parameters.autolock_determine_offset, self.autoOffsetCheckbox)
+        param2ui(self.parameters.watch_lock, self.watchLockCheckbox)
+        param2ui(
+            self.parameters.watch_lock_redetect_line, self.watchLockRedetectCheckbox
+        )
+        param2ui(self.parameters.watch_lock_threshold, self.watchLockJumpSpinBox)
+        param2ui(self.parameters.watch_lock_error_threshold, self.watchLockErrorSpinBox)
+        param2ui(self.parameters.watch_lock_edge_threshold, self.watchLockEdgeSpinBox)
+        param2ui(self.parameters.watch_lock_n_frames, self.watchLockFramesSpinBox)
+
+        def update_watch_lock_enabled(enabled):
+            self.watchLockRedetectCheckbox.setEnabled(bool(enabled))
+            self.watchLockSettingsWidget.setEnabled(bool(enabled))
+
+        self.parameters.watch_lock.add_callback(
+            update_watch_lock_enabled, call_immediately=True
+        )
+
         param2ui(
             self.parameters.automatic_mode,
             self.lock_control_container,
@@ -111,6 +148,8 @@ class LockingPanel(QtWidgets.QWidget):
 
         for param in (
             self.parameters.lock,
+            self.parameters.task,
+            self.parameters.autolock_running,
             self.parameters.autolock_preparing,
             self.parameters.autolock_watching,
             self.parameters.autolock_failed,
@@ -168,9 +207,45 @@ class LockingPanel(QtWidgets.QWidget):
             self.autoOffsetCheckbox.checkState()
         )
 
+    def watch_lock_changed(self):
+        self.parameters.watch_lock.value = self.watchLockCheckbox.isChecked()
+
+    def watch_lock_redetect_changed(self):
+        self.parameters.watch_lock_redetect_line.value = (
+            self.watchLockRedetectCheckbox.isChecked()
+        )
+
+    def watch_lock_jump_changed(self):
+        self.parameters.watch_lock_threshold.value = self.watchLockJumpSpinBox.value()
+
+    def watch_lock_error_changed(self):
+        self.parameters.watch_lock_error_threshold.value = (
+            self.watchLockErrorSpinBox.value()
+        )
+
+    def watch_lock_edge_changed(self):
+        self.parameters.watch_lock_edge_threshold.value = (
+            self.watchLockEdgeSpinBox.value()
+        )
+
+    def watch_lock_frames_changed(self):
+        self.parameters.watch_lock_n_frames.value = self.watchLockFramesSpinBox.value()
+
     def pid_on_slow_strength_changed(self):
         self.parameters.pid_on_slow_strength.value = self.pid_on_slow_strength.value()
         self.control.write_registers()
+
+    def start_auto_detect_lock(self):
+        if self.parameters.autolock_selection.value:
+            self.parameters.autolock_selection.value = False
+        try:
+            self.control.start_autolock_auto()
+        except Exception as exc:
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Auto detect & lock",
+                f"Could not automatically detect a line to lock to:\n{exc}",
+            )
 
     def start_autolock_selection(self):
         self.parameters.autolock_selection.value = True

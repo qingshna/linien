@@ -46,6 +46,8 @@ class LockStatusPanel(QtWidgets.QWidget):
             retrying = self.parameters.autolock_retrying.value
             percentage = self.parameters.autolock_percentage.value
             preparing = self.parameters.autolock_preparing.value
+            lost_count = self.parameters.autolock_lost_count.value
+            last_reason = self.parameters.autolock_last_lost_reason.value
 
             if locked or (task is not None and not al_failed):
                 self.show()
@@ -63,13 +65,28 @@ class LockStatusPanel(QtWidgets.QWidget):
 
             if not running and locked:
                 set_text("Locked!")
-            if running and watching:
+            elif running and watching:
                 set_text("Locked! Watching continuously...")
-            if running and not watching and not locked and preparing:
-                if not retrying:
+            elif running and not watching and not locked:
+                if retrying:
+                    set_text("Lock lost — scanning to relock...")
+                elif preparing:
                     set_text(f"Autolock is running... Analyzing data ({percentage} %%)")
                 else:
-                    set_text("Trying again to lock...")
+                    set_text("Autolock is running...")
+            elif running and locked and not watching:
+                set_text("Engaging lock...")
+
+            if hasattr(self.parent, "lock_status_details"):
+                if lost_count > 0:
+                    details = f"Relocks: {lost_count}"
+                    if last_reason:
+                        details += f" (last: {last_reason})"
+                    self.parent.lock_status_details.setText(details)
+                    self.parent.lock_status_details.setVisible(True)
+                else:
+                    self.parent.lock_status_details.setText("")
+                    self.parent.lock_status_details.setVisible(False)
 
         for param in (
             self.parameters.lock,
@@ -81,6 +98,8 @@ class LockStatusPanel(QtWidgets.QWidget):
             self.parameters.autolock_locked,
             self.parameters.autolock_retrying,
             self.parameters.autolock_percentage,
+            self.parameters.autolock_lost_count,
+            self.parameters.autolock_last_lost_reason,
         ):
             param.add_callback(update_status)
 
@@ -91,6 +110,7 @@ class LockStatusPanel(QtWidgets.QWidget):
 
     def on_stop_lock(self):
         self.parameters.fetch_additional_signals.value = True
+        self.parameters.autolock_detected_line.value = None
 
         if self.parameters.task.value is not None:
             # this may be autolock or psd acquisition

@@ -524,8 +524,70 @@ class Parameters:
         """
 
         self.check_lock = Parameter(start=True, restorable=True)
+        """
+        If enabled, the autolock checks directly after locking whether the control
+        signal lies within the sweep range in which the line was located (only possible
+        if the sweep and control signal are on the same output).
+        """
+
         self.watch_lock = Parameter(start=True, restorable=True)
-        self.watch_lock_threshold = Parameter(start=0.01, restorable=True)
+        """
+        Enables lock detection and automatic relocking: After the autolock was
+        successful, the control and error signals are monitored continuously. If loss of
+        lock is detected, the sweep is restarted and the laser is relocked
+        automatically to the same line.
+        """
+
+        self.watch_lock_threshold = Parameter(start=0.05, min_=0, restorable=True)
+        """
+        Loss of lock is assumed if the mean of the control signal jumps by more than
+        this value (in units of the full output range, i.e. 1 corresponds to 1 V)
+        between two consecutive acquisitions. A value of 0 disables this criterion.
+        """
+
+        self.watch_lock_error_threshold = Parameter(start=0.5, min_=0, restorable=True)
+        """
+        Loss of lock is assumed if the mean of the error signal deviates from zero by
+        more than this fraction of the (half) peak-to-peak amplitude of the target line.
+        A value of 0 disables this criterion.
+        """
+
+        self.watch_lock_edge_threshold = Parameter(
+            start=0.95, min_=0, max_=1, restorable=True
+        )
+        """
+        Loss of lock is assumed if the mean of the control signal (or the slow control
+        signal if the slow PID is enabled) is closer to the edge of the output range
+        than this value (in units of the full output range).
+        """
+
+        self.watch_lock_n_frames = Parameter(start=3, min_=1, restorable=True)
+        """
+        Number of consecutive acquisitions for which a loss-of-lock criterion has to be
+        fulfilled before relocking. Higher values make lock detection more tolerant
+        against short glitches. Does not apply to the jump criterion.
+        """
+
+        self.watch_lock_redetect_line = Parameter(start=True, restorable=True)
+        """
+        Only relevant if the lock was started with automatic line detection: if the
+        reference line cannot be found anymore while relocking (e.g. because the
+        spectrum changed considerably), automatically detect the best line again and
+        lock to it.
+        """
+
+        self.autolock_lost_count = Parameter(start=0)
+        """Number of times loss of lock was detected since the autolock was started."""
+
+        self.autolock_last_lost_reason = Parameter(start="")
+        """Human readable description why the lock was considered lost the last time."""
+
+        self.autolock_detected_line = Parameter(start=None)
+        """
+        Boundaries `(x0, x1)` of the line that was detected automatically by
+        `start_autolock_auto` (in units of data points of the sweep).
+        """
+
 
         # ------------------- AUTOLOCK PARAMETERS --------------------------------------
         # These parameters are used internally by the optimization algorithm and usually

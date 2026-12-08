@@ -7,6 +7,7 @@ on:
       - .github/workflows/pyinstaller-windows.yml
       - .github/actions/install-linien/**      
       - linien-common/**
+      - linien-server/**
       - linien-client/**
       - linien-gui/**
 
@@ -22,8 +23,18 @@ jobs:
       - name: Install Linien
         uses: ./.github/actions/install-linien
 
-      - name: Install Pyinstaller
-        run: pip install pyinstaller
+      - name: Install Pyinstaller and build
+        run: pip install pyinstaller build
+
+      - name: Build Python wheels
+        run: |
+          python -m build --wheel -o dist linien-common
+          python -m build --wheel -o dist linien-server
+          python -m build --wheel -o dist linien-client
+          python -m build --wheel -o dist linien-gui
+          mkdir -p linien-gui/server_wheels
+          cp dist/linien_common-*.whl dist/linien_server-*.whl linien-gui/server_wheels/
+        shell: bash
 
       - run: pyinstaller pyinstaller.spec
         working-directory: linien-gui
@@ -32,3 +43,8 @@ jobs:
         with:
           name: linien-gui-windows
           path: linien-gui/dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linien-wheels
+          path: dist/*.whl

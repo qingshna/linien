@@ -18,6 +18,8 @@
 import logging
 import os
 import sys
+from pathlib import Path
+from typing import Optional, Tuple
 
 import linien_client
 from fabric import Connection
@@ -31,6 +33,39 @@ from .device import Device
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
+
+
+def find_bundled_server_wheels(
+    version: Optional[str] = None,
+) -> Optional[Tuple[Path, Path]]:
+    """
+    Locate bundled `linien-common` and `linien-server` wheels for SSH deployment.
+
+    Searches:
+    1. `server_wheels/` inside a PyInstaller bundle (`sys._MEIPASS`)
+    2. `server_wheels/` next to `linien_client/deploy.py`
+    3. `dist/` in a source repository checkout
+    """
+    if version is None:
+        version = linien_client.__version__.split("+")[0]
+
+    search_dirs = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        search_dirs.append(Path(meipass) / "server_wheels")
+    here = Path(__file__).resolve().parent
+    search_dirs.append(here / "server_wheels")
+    search_dirs.append(here.parent.parent / "dist")
+    search_dirs.append(here.parent.parent / "linien-gui" / "server_wheels")
+
+    for directory in search_dirs:
+        if not directory.is_dir():
+            continue
+        common_wheels = sorted(directory.glob(f"linien_common-{version}-*.whl"))
+        server_wheels = sorted(directory.glob(f"linien_server-{version}-*.whl"))
+        if common_wheels and server_wheels:
+            return common_wheels[-1], server_wheels[-1]
+    return None
 
 
 def read_remote_version(
@@ -104,11 +139,20 @@ def start_remote_server(
 def install_remote_server(
     device: Device, ssh_port: int = 22, out_stream=sys.stdout
 ) -> None:
-    """Install the remote linien server."""
+    """
+    Install the remote linien server.
+
+    If bundled `linien-common` and `linien-server` wheels matching the local version
+    are found, they are uploaded over SSH and installed directly on the RedPitaya.
+    Otherwise falls back to installing `linien-server` from PyPI.
+    """
 
     if not out_stream:
         # sys.stdout is not available in the pyinstaller build
         out_stream = open(os.devnull, "w")
+
+    local_version = linien_client.__version__.split("+")[0]
+    bundled_wheels = find_bundled_server_wheels(local_version)
 
     with Connection(
         device.host,
@@ -116,13 +160,43 @@ def install_remote_server(
         port=ssh_port,
         connect_kwargs={"password": device.password},
     ) as conn:
-        local_version = linien_client.__version__.split("+")[0]
-        cmds = [
-            "linien-server stop",
-            "pip3 uninstall linien-server -y",
-            "pip3 uninstall linien-common -y",
-            f"pip3 install linien-server=={local_version} --no-cache-dir",
-        ]
+        if bundled_wheels is not None:
+            common_whl, server_whl = bundled_wheels
+            remote_dir = "/tmp/linien_wheels"
+            remote_common = f"{remote_dir}/{common_whl.name}"
+            remote_server = f"{remote_dir}/{server_whl.name}"
+
+            out_stream.write(
+                f">> Uploading custom server wheels ({common_whl.name}, "
+                f"{server_whl.name})\n"
+            )
+            conn.run(
+                f"mkdir -p {remote_dir}",
+                out_stream=out_stream,
+                err_stream=out_stream,
+                warn=True,
+            )
+            conn.put(str(common_whl), remote_common)
+            conn.put(str(server_whl), remote_server)
+
+            cmds = [
+                "linien-server stop",
+                "pip3 uninstall linien-server -y",
+                "pip3 uninstall linien-common -y",
+                (
+                    f"pip3 install --no-cache-dir --find-links {remote_dir} "
+                    f"{remote_common} {remote_server}"
+                ),
+                f"rm -rf {remote_dir}",
+            ]
+        else:
+            cmds = [
+                "linien-server stop",
+                "pip3 uninstall linien-server -y",
+                "pip3 uninstall linien-common -y",
+                f"pip3 install linien-server=={local_version} --no-cache-dir",
+            ]
+
         for cmd in cmds:
             out_stream.write(f">> {cmd}\n")
             result = conn.run(

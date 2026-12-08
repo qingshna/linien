@@ -2,9 +2,13 @@
 # This spec file is for compiling a standalone version of linien using pyinstaller.
 # Run with `pyinstaller pyinstaller.spec`
 
+import os
+
 block_cipher = None
 
 datas = [("linien_gui/ui/*", "linien_gui/ui"), ("linien_gui/icon.ico", "linien_gui")]
+if os.path.isdir("server_wheels"):
+    datas.append(("server_wheels/*.whl", "server_wheels"))
 
 a = Analysis(
     ["linien_gui/app.py"],

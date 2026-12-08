@@ -28,7 +28,13 @@ from typing import Any, Callable
 
 import numpy as np
 import rpyc
-from linien_common.common import N_POINTS, check_plot_data, update_signal_history
+from linien_common.common import (
+    N_POINTS,
+    check_plot_data,
+    combine_error_signal,
+    detect_lock_line,
+    update_signal_history,
+)
 from linien_common.communication import (
     LinienControlService,
     ParameterValues,
@@ -255,10 +261,11 @@ class RedPitayaControlService(BaseService, LinienControlService):
         """Sync the parameters with the FPGA registers."""
         self.registers.write_registers()
 
-    def exposed_start_autolock(self, x0, x1, spectrum, additional_spectra=None):
+    def exposed_start_autolock(
+        self, x0, x1, spectrum, additional_spectra=None, auto_detected=False
+    ):
         spectrum = pickle.loads(spectrum)
-        # start_watching = self.parameters.watch_lock.value
-        start_watching = False
+        start_watching = self.parameters.watch_lock.value
         auto_offset = self.parameters.autolock_determine_offset.value
 
         if not self._task_running():
@@ -275,7 +282,58 @@ class RedPitayaControlService(BaseService, LinienControlService):
                     if additional_spectra is not None
                     else None
                 ),
+                auto_detected=auto_detected,
             )
+
+    def exposed_detect_lock_line(self) -> tuple[int, int]:
+        """
+        Automatically detect the best line for locking in the current sweep.
+
+        Returns the boundaries `(x0, x1)` of the line (in units of data points) and
+        stores them in the parameter `autolock_detected_line`. Raises
+        `LockLineNotFoundException` if no line was found.
+        """
+        spectrum = self._get_current_combined_error_signal()
+        x0, x1 = detect_lock_line(spectrum)
+        self.parameters.autolock_detected_line.value = (x0, x1)
+        return x0, x1
+
+    def exposed_start_autolock_auto(self) -> tuple[int, int]:
+        """
+        One-click lock: detect the best line in the current sweep automatically and
+        start the autolock on it. If `watch_lock` is enabled, the lock is monitored
+        afterwards and the laser is relocked automatically if lock is lost.
+
+        Returns the boundaries `(x0, x1)` of the detected line.
+        """
+        if self._task_running():
+            raise RuntimeError("Another task is already running.")
+        if self.parameters.lock.value:
+            raise RuntimeError("Laser is already locked.")
+
+        spectrum = self._get_current_combined_error_signal()
+        x0, x1 = detect_lock_line(spectrum)
+        logger.info(f"Automatically detected line at {x0}-{x1}")
+        self.parameters.autolock_detected_line.value = (x0, x1)
+        self.exposed_start_autolock(
+            x0, x1, pickle.dumps(spectrum.astype(float)), auto_detected=True
+        )
+        return x0, x1
+
+    def _get_current_combined_error_signal(self) -> np.ndarray:
+        """Return the combined error signal of the most recent sweep."""
+        if self.parameters.lock.value:
+            raise RuntimeError("Line detection is only possible while sweeping.")
+        to_plot = self.parameters.to_plot.value
+        plot_data = pickle.loads(to_plot) if to_plot is not None else None
+        if not plot_data or not check_plot_data(False, plot_data):
+            raise RuntimeError("No sweep data available yet.")
+        return combine_error_signal(
+            (plot_data["error_signal_1"], plot_data.get("error_signal_2")),
+            self.parameters.dual_channel.value,
+            self.parameters.channel_mixing.value,
+            self.parameters.combined_offset.value,
+        )
 
     def exposed_start_optimization(self, x0, x1, spectrum):
         if not self._task_running():
@@ -375,8 +433,12 @@ class FakeRedPitayaControlService(BaseService, LinienControlService):
     def exposed_write_registers(self):
         pass
 
-    def exposed_start_autolock(self, x0, x1, spectrum):
+    def exposed_start_autolock(self, x0, x1, spectrum, *args, **kwargs):
         logger.info(f"Start autolock {x0} {x1}")
+
+    def exposed_start_autolock_auto(self):
+        logger.info("Start autolock with automatic line detection")
+        return 0, N_POINTS - 1
 
     def exposed_start_optimization(self, x0, x1, spectrum):
         logger.info("Start optimization")

@@ -63,6 +63,124 @@ class SpectrumUncorrelatedException(Exception):
     pass
 
 
+class LockLineNotFoundException(Exception):
+    """Raised if no suitable line for locking was found in an error signal."""
+
+    pass
+
+
+def detect_lock_line(
+    error_signal: Iterable[float],
+    edge_fraction: float = 0.02,
+    min_prominence: float = 0.15,
+    smoothing_fraction: float = 0.005,
+) -> Tuple[int, int]:
+    """
+    Automatically find the best line for locking in a sweep of the error signal.
+
+    A dispersive (derivative-like) error signal feature consists of a maximum and a
+    minimum next to each other with a steep zero crossing in between. All pairs of
+    neighboring extrema with opposite sign are rated by
+
+        score = amplitude * sqrt(slope) * symmetry_weight
+
+    where `amplitude` is the peak-to-peak height of the pair, `slope` is the average
+    slope of the zero crossing (amplitude / distance of extrema) and `symmetry_weight`
+    favors features that are centered around the baseline of the signal (as expected
+    for a dispersive line).
+
+    Returns the boundaries `(x0, x1)` of the feature in units of data points. These
+    boundaries can directly be passed to `get_lock_point` or the autolock.
+
+    Raises `LockLineNotFoundException` if no suitable feature was found.
+    """
+    signal = np.array(error_signal, dtype=float)
+    length = len(signal)
+    if length < 16:
+        raise LockLineNotFoundException("error signal too short")
+
+    nan_mask = np.isnan(signal)
+    if np.all(nan_mask):
+        raise LockLineNotFoundException("error signal contains only NaNs")
+    if np.any(nan_mask):
+        signal[nan_mask] = np.nanmedian(signal)
+
+    # smooth the signal in order to suppress noise induced extrema
+    window = max(1, int(round(length * smoothing_fraction)))
+    if window > 1:
+        kernel = np.ones(window) / window
+        padded = np.pad(signal, (window, window), mode="edge")
+        smooth = np.convolve(padded, kernel, mode="same")[window:-window]
+    else:
+        smooth = signal
+
+    edge = max(1, int(length * edge_fraction))
+    inner = smooth[edge : length - edge]
+    peak_to_peak = float(np.max(inner) - np.min(inner))
+    if peak_to_peak <= 0:
+        raise LockLineNotFoundException("error signal is flat")
+
+    # imported here in order to keep the import time of this module low
+    from scipy.signal import find_peaks
+
+    prominence = min_prominence * peak_to_peak
+    maxima, _ = find_peaks(smooth, prominence=prominence)
+    minima, _ = find_peaks(-smooth, prominence=prominence)
+
+    extrema = sorted(
+        [(int(idx), 1) for idx in maxima] + [(int(idx), -1) for idx in minima]
+    )
+    extrema = [(idx, kind) for idx, kind in extrema if edge <= idx < length - edge]
+
+    if len(extrema) < 2:
+        raise LockLineNotFoundException("no pair of extrema found")
+
+    baseline = float(np.median(inner))
+
+    best_score = -np.inf
+    best_pair_idx = None
+    for pair_idx in range(len(extrema) - 1):
+        (idx1, kind1), (idx2, kind2) = extrema[pair_idx], extrema[pair_idx + 1]
+        if kind1 == kind2:
+            continue
+        width = idx2 - idx1
+        if width < 2:
+            continue
+        y1, y2 = smooth[idx1], smooth[idx2]
+        amplitude = abs(y1 - y2)
+        slope = amplitude / width
+        center = (y1 + y2) / 2
+        asymmetry = min(1.0, abs(center - baseline) / (amplitude / 2))
+        symmetry_weight = 1.0 - 0.75 * asymmetry
+        score = amplitude * np.sqrt(slope) * symmetry_weight
+        if score > best_score:
+            best_score = score
+            best_pair_idx = pair_idx
+
+    if best_pair_idx is None:
+        raise LockLineNotFoundException("no dispersive feature found")
+
+    idx1 = extrema[best_pair_idx][0]
+    idx2 = extrema[best_pair_idx + 1][0]
+    width = idx2 - idx1
+
+    # add a small margin such that the raw (unsmoothed) extrema are included, but
+    # make sure not to include neighboring extrema
+    margin = max(window, int(0.15 * width))
+    left_limit = (
+        (extrema[best_pair_idx - 1][0] + idx1) // 2 if best_pair_idx > 0 else 0
+    )
+    right_limit = (
+        (extrema[best_pair_idx + 2][0] + idx2) // 2
+        if best_pair_idx + 2 < len(extrema)
+        else length - 1
+    )
+    x0 = max(idx1 - margin, left_limit, 0)
+    x1 = min(idx2 + margin, right_limit, length - 1)
+
+    return int(x0), int(x1)
+
+
 def downsample_history(
     times: list, values: list, max_time_diff: float, max_N: int = N_POINTS
 ) -> None:

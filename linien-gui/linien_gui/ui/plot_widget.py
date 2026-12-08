@@ -203,6 +203,15 @@ class PlotWidget(pg.PlotWidget):
         self.overlay.setVisible(False)
         self.addItem(self.overlay)
 
+        self.detected_line_region = pg.LinearRegionItem(
+            values=(0, 0),
+            movable=False,
+            brush=pg.mkBrush(0, 200, 80, 60),
+            pen=pg.mkPen(0, 220, 90, 200, width=1.5),
+        )
+        self.detected_line_region.setVisible(False)
+        self.addItem(self.detected_line_region)
+
         self.boundary_overlays = [
             pg.LinearRegionItem(values=(0, 0), movable=False, brush=(0, 0, 0, 200))
             for _ in range(2)
@@ -249,6 +258,10 @@ class PlotWidget(pg.PlotWidget):
         )
         self.parameters.automatic_mode.add_callback(self.on_automatic_mode_changed)
         self.parameters.lock.add_callback(self.on_lock_changed)
+        self.parameters.autolock_detected_line.add_callback(
+            self.on_detected_line_changed
+        )
+        self.parameters.autolock_running.add_callback(self.on_detected_line_changed)
 
     def _to_data_coords(self, event):
         pos = self.plotItem.vb.mapSceneToView(event.pos())
@@ -385,6 +398,31 @@ class PlotWidget(pg.PlotWidget):
             self.setLabel("bottom", "sweep voltage", units="V")
         else:
             self.setLabel("bottom", "time", units="µs")
+        self.on_detected_line_changed()
+
+    def on_detected_line_changed(self, *args) -> None:
+        if self.parameters is None:
+            return
+        detected = self.parameters.autolock_detected_line.value
+        locked = self.parameters.lock.value
+        if detected is not None and not locked:
+            x0, x1 = int(detected[0]), int(detected[1])
+            self.detected_line_region.setRegion((x0, x1))
+            self.detected_line_region.setVisible(True)
+            if (
+                self.last_plot_data is not None
+                and len(self.last_plot_data) > 2
+                and self.last_plot_data[2] is not None
+            ):
+                try:
+                    _, _, _, rolled_error_signal, _, _ = get_lock_point(
+                        self.last_plot_data[2], x0, x1
+                    )
+                    self.autolock_ref_spectrum = rolled_error_signal
+                except Exception:
+                    pass
+        else:
+            self.detected_line_region.setVisible(False)
 
     def set_selection_overlay(self, x_start, width):
         self.overlay.setRegion((x_start, x_start + width))
