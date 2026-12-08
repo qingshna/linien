@@ -16,11 +16,22 @@
 # along with Linien.  If not, see <http://www.gnu.org/licenses/>.
 
 import logging
+import os
 import subprocess
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
+
+
+def _run_mdio_tool(value: str) -> None:
+    binary_path = Path(__file__).parent / "mdio-tool"
+    try:
+        if binary_path.exists() and not os.access(binary_path, os.X_OK):
+            os.chmod(binary_path, binary_path.stat().st_mode | 0o111)
+        subprocess.run([f"{binary_path}", "w", "eth0", "0x1b", value], check=False)
+    except OSError as exc:
+        logger.warning(f"Failed to run mdio-tool at {binary_path}: {exc}")
 
 
 def enable_ethernet_blinking() -> None:
@@ -31,7 +42,7 @@ def enable_ethernet_blinking() -> None:
     """
     binary_path = Path(__file__).parent / "mdio-tool"
     logger.info(f"Enabling ethernet blinking with mdio-tool at {binary_path}")
-    subprocess.run([f"{binary_path}", "w", "eth0", "0x1b", "0x0f00"])
+    _run_mdio_tool("0x0f00")
 
 
 def disable_ethernet_blinking() -> None:
@@ -42,4 +53,4 @@ def disable_ethernet_blinking() -> None:
     """
     binary_path = Path(__file__).parent / "mdio-tool"
     logger.info(f"Disabling ethernet blinking with mdio-tool at {binary_path}")
-    subprocess.run([f"{binary_path}", "w", "eth0", "0x1b", "0x0000"])
+    _run_mdio_tool("0x0000")

@@ -93,9 +93,11 @@ class LinienClient:
 
                 self.control: LinienControlService = self.connection.root
                 break
-            except gaierror:
-                # host not found
-                logger.error(f"Error: host {self.device.host} not found")
+            except (gaierror, TimeoutError):
+                # host not found or timed out
+                logger.error(
+                    f"Error: host {self.device.host}:{self.device.port} unreachable"
+                )
                 break
             except EOFError:
                 logger.error("EOFError! Probably authentication failed")

@@ -179,14 +179,31 @@ def install_remote_server(
             conn.put(str(common_whl), remote_common)
             conn.put(str(server_whl), remote_server)
 
+            # If dependencies are already present on the RedPitaya (e.g. upgrading
+            # from an earlier linien-server), install with --no-deps so pip does not
+            # attempt to compile numpy/scipy from source or require internet access.
+            deps_check = conn.run(
+                'python3 -c "import numpy, scipy, cma, fire, pylpsd, rpyc, pyrp3, '
+                'influxdb_client, appdirs"',
+                hide=True,
+                warn=True,
+            )
+            if deps_check.ok:
+                install_cmd = (
+                    "pip3 install --no-cache-dir --no-deps --force-reinstall "
+                    f"{remote_common} {remote_server}"
+                )
+            else:
+                install_cmd = (
+                    f"pip3 install --no-cache-dir --prefer-binary "
+                    f"--find-links {remote_dir} {remote_common} {remote_server}"
+                )
+
             cmds = [
                 "linien-server stop",
                 "pip3 uninstall linien-server -y",
                 "pip3 uninstall linien-common -y",
-                (
-                    f"pip3 install --no-cache-dir --find-links {remote_dir} "
-                    f"{remote_common} {remote_server}"
-                ),
+                install_cmd,
                 f"rm -rf {remote_dir}",
             ]
         else:
