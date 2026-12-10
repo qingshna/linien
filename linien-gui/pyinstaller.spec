@@ -8,7 +8,7 @@ block_cipher = None
 
 datas = [("linien_gui/ui/*", "linien_gui/ui"), ("linien_gui/icon.ico", "linien_gui")]
 if os.path.isdir("server_wheels"):
-    datas.append(("server_wheels/*.whl", "server_wheels"))
+    datas.append(("server_wheels/*", "server_wheels"))
 
 a = Analysis(
     ["linien_gui/app.py"],
