@@ -111,7 +111,7 @@ class LinienClient:
                     start_remote_server(self.device)
                     sleep(3)
                 else:
-                    if i < 20:
+                    if i < 35:
                         logger.info(
                             "Server still not running, waiting (may take some time)."
                         )
