@@ -112,10 +112,11 @@ class LockStatusPanel(QtWidgets.QWidget):
         self.parameters.fetch_additional_signals.value = True
         self.parameters.autolock_detected_line.value = None
 
-        if self.parameters.task.value is not None:
-            # this may be autolock or psd acquisition
-            self.parameters.task.value.stop()
-            self.parameters.task.value = None
+        while self.parameters.task.value is not None:
+            task = self.parameters.task.value
+            task.stop()
+            if self.parameters.task.value is task:
+                self.parameters.task.value = None
 
         self.control.exposed_start_sweep()
 

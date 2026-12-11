@@ -104,7 +104,7 @@ def generate_curve_uuid():
 class PSDAcquisition:
     parameters: Parameters
 
-    def __init__(self, control, parameters, is_child=False):
+    def __init__(self, control, parameters, is_child=False, previous_task=None):
         self.decimation_index = 0
 
         self.recorded_signals_by_decimation = {}
@@ -115,6 +115,7 @@ class PSDAcquisition:
         self.control = control
 
         self.is_child = is_child
+        self.previous_task = previous_task
 
     def run(self):
         try:
@@ -144,6 +145,11 @@ class PSDAcquisition:
 
             self.control.exposed_write_registers()
             self.control.exposed_continue_acquisition()
+
+            if self.previous_task is not None:
+                self.previous_task.watcher = None
+            if self.parameters.task.value is self:
+                self.parameters.task.value = self.previous_task
 
     def react_to_new_signal(self, data_pickled):
         try:
@@ -230,9 +236,10 @@ class PSDAcquisition:
 class PIDOptimization:
     parameters: Parameters
 
-    def __init__(self, control, parameters):
+    def __init__(self, control, parameters, previous_task=None):
         self.control = control
         self.parameters = parameters
+        self.previous_task = previous_task
 
         self.engine = MultiDimensionalOptimizationEngine(
             [[100, 4000], [100, 4000]], x0=[2000, 2000]
@@ -262,6 +269,10 @@ class PIDOptimization:
     def cleanup(self):
         self.parameters.psd_optimization_running.value = False
         self.parameters.psd_data_complete.remove_callback(self.psd_data_received)
+        if self.previous_task is not None:
+            self.previous_task.watcher = None
+        if self.parameters.task.value is self:
+            self.parameters.task.value = self.previous_task
 
     def psd_data_received(self, psd_data_pickled):
         try:

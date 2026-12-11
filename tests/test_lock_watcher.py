@@ -286,3 +286,43 @@ def test_relock_redetects_line_if_reference_not_found():
         _push_unlocked(parameters, other + rng.normal(0, 5, N_POINTS))
     assert parameters.lock.value
     assert parameters.autolock_detected_line.value is not None
+
+
+def test_psd_acquisition_runs_while_autolock_watching():
+    from linien_server.noise_analysis import PSDAcquisition
+    from linien_server.server import RedPitayaControlService
+
+    parameters = Parameters()
+    parameters.autolock_mode_preference.value = AutolockMode.SIMPLE
+    parameters.watch_lock.value = True
+    control = FakeControl(parameters)
+    # Attach the server helper methods onto our fake control
+    control._task_running = RedPitayaControlService._task_running.__get__(control)
+    control._get_watching_autolock = (
+        RedPitayaControlService._get_watching_autolock.__get__(control)
+    )
+    control.exposed_start_psd_acquisition = (
+        RedPitayaControlService.exposed_start_psd_acquisition.__get__(control)
+    )
+
+    reference = get_signal(0)
+    x0, x1 = detect_lock_line(reference)
+    autolock = Autolock(control, parameters)
+    parameters.task.value = autolock
+    autolock.run(x0, x1, reference.copy(), should_watch_lock=True)
+    _push_unlocked(parameters, get_signal(0))
+    _push_locked(parameters, 0.1)
+    assert parameters.autolock_watching.value
+
+    # Starting PSD acquisition must succeed even while autolock is watching
+    control.exposed_start_psd_acquisition()
+    assert isinstance(parameters.task.value, PSDAcquisition)
+    assert parameters.psd_acquisition_running.value
+
+    # Stopping PSD acquisition must restore the watching Autolock task and reset watcher
+    parameters.task.value.exposed_stop()
+    assert not parameters.psd_acquisition_running.value
+    assert parameters.task.value is autolock
+    assert autolock.watcher is None
+    assert parameters.autolock_watching.value
+

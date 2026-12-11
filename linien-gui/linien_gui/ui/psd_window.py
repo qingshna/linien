@@ -153,7 +153,6 @@ class PSDWindow(QtWidgets.QMainWindow):
     def stop_psd(self):
         if self.parameters.task.value is not None:
             self.parameters.task.value.stop()
-            self.parameters.task.value = None
 
     def start_pid_optimization(self):
         self.control.start_pid_optimization()

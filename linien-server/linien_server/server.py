@@ -249,9 +249,12 @@ class RedPitayaControlService(BaseService, LinienControlService):
                     self.parameters.acquisition_raw_data.value = new_data
             sleep(0.05)
 
-    def _task_running(self):
+    def _task_running(self, allow_autolock_watching: bool = False):
+        autolock_busy = self.parameters.autolock_running.value and not (
+            allow_autolock_watching and self.parameters.autolock_watching.value
+        )
         return (
-            self.parameters.autolock_running.value
+            autolock_busy
             or self.parameters.optimization_running.value
             or self.parameters.psd_acquisition_running.value
             or self.parameters.psd_optimization_running.value
@@ -341,14 +344,27 @@ class RedPitayaControlService(BaseService, LinienControlService):
             self.parameters.task.value = optim
             optim.run(x0, x1, spectrum)
 
+    def _get_watching_autolock(self):
+        task = self.parameters.task.value
+        if isinstance(task, Autolock) and self.parameters.autolock_watching.value:
+            task.watcher = None
+            return task
+        return None
+
     def exposed_start_psd_acquisition(self):
-        if not self._task_running():
-            self.parameters.task.value = PSDAcquisition(self, self.parameters)
+        if not self._task_running(allow_autolock_watching=True):
+            previous_task = self._get_watching_autolock()
+            self.parameters.task.value = PSDAcquisition(
+                self, self.parameters, previous_task=previous_task
+            )
             self.parameters.task.value.run()
 
     def exposed_start_pid_optimization(self):
-        if not self._task_running():
-            self.parameters.task.value = PIDOptimization(self, self.parameters)
+        if not self._task_running(allow_autolock_watching=True):
+            previous_task = self._get_watching_autolock()
+            self.parameters.task.value = PIDOptimization(
+                self, self.parameters, previous_task=previous_task
+            )
             self.parameters.task.value.run()
 
     def exposed_start_sweep(self):
