@@ -44,5 +44,6 @@ module = [
   "pyqtgraph.*",
   "fire",
   "influxdb_client.*",
+  "serial.*",
 ]
 ignore_missing_imports = true

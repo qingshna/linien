@@ -43,7 +43,8 @@ jobs:
             "rpyc>=6.0,<7.0" "plumbum" "cma>=3.0.3,<4.0" "fire>=0.6.0" "termcolor" \
             "pylpsd>=0.1.4" "cached_property>=1.5.2,<2.0" \
             "influxdb-client>=1.9,<2.0" "certifi" "python-dateutil>=2.5.3,<3.0" \
-            "reactivex>=4.0.4,<5.0" "six" "urllib3>=1.26.0" "typing-extensions"
+            "reactivex>=4.0.4,<5.0" "six" "urllib3>=1.26.0" "typing-extensions" \
+            "pyserial>=3.5,<4.0"
           pip download --no-deps -d linien-gui/server_wheels "pyrp3>=2.1.0,<3.0"
           ls -lh linien-gui/server_wheels/
         shell: bash

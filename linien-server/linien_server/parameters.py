@@ -576,7 +576,7 @@ class Parameters:
         lock to it.
         """
 
-        self.autolock_lost_count = Parameter(start=0)
+        self.autolock_lost_count = Parameter(start=0, loggable=True)
         """Number of times loss of lock was detected since the autolock was started."""
 
         self.autolock_last_lost_reason = Parameter(start="")
@@ -606,10 +606,10 @@ class Parameters:
         self.autolock_running = Parameter(start=False)
         self.autolock_preparing = Parameter(start=False)
         self.autolock_percentage = Parameter(start=0, min_=0, max_=100)
-        self.autolock_watching = Parameter(start=False)
+        self.autolock_watching = Parameter(start=False, loggable=True)
         self.autolock_failed = Parameter(start=False)
         self.autolock_locked = Parameter(start=False)
-        self.autolock_retrying = Parameter(start=False)
+        self.autolock_retrying = Parameter(start=False, loggable=True)
         self.autolock_determine_offset = Parameter(start=True, restorable=True)
         self.autolock_initial_sweep_amplitude = Parameter(start=1)
 

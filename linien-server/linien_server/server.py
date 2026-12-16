@@ -148,7 +148,11 @@ class BaseService(rpyc.Service):
         self.influxdb_logger.stop_logging()
 
     def exposed_get_logging_status(self) -> bool:
-        return not self.influxdb_logger.stop_event.is_set()
+        return self.influxdb_logger.is_running()
+
+    def exposed_save_parameters(self) -> None:
+        """Persist restorable parameters to disk immediately."""
+        save_parameters(self.parameters)
 
 
 class RedPitayaControlService(BaseService, LinienControlService):

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "linien-server"
-version = "2.2.2"
+version = "2.2.3"
 authors = [
     { name = "Benjamin Wiegand", email = "benjamin.wiegand@physik.hu-berlin.de" },
     { name = "Bastian Leykauf", email = "leykauf@physik.hu-berlin.de" },
@@ -28,7 +28,8 @@ dependencies = [
     "influxdb-client[ciso]>=1.9,<2.0",
     "pylpsd>=0.1.4",
     "pyrp3>=2.1.0,<3.0;platform_machine=='armv7l'",
-    "linien-common==2.2.2",
+    "pyserial>=3.5,<4.0",
+    "linien-common==2.2.3",
 ]
 
 [project.readme]
@@ -45,4 +46,9 @@ linien-server = "linien_server.cli:main"
 namespaces = false
 
 [tool.setuptools.package-data]
-linien_server = ["gateware.bin", "mdio-tool", "linien-server.service"]
+linien_server = [
+    "gateware.bin",
+    "mdio-tool",
+    "linien-server.service",
+    "linien-modbus-bridge.service",
+]

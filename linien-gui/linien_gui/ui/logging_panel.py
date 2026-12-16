@@ -20,6 +20,7 @@ import logging
 from linien_client.remote_parameters import RemoteParameters
 from linien_common.influxdb import InfluxDBCredentials
 from linien_gui.config import UI_PATH
+from linien_gui.dialogs import error_dialog
 from linien_gui.utils import get_linien_app_instance
 from PyQt5 import QtWidgets, uic
 from PyQt5.QtCore import pyqtSignal
@@ -43,7 +44,7 @@ class LoggingPanel(QtWidgets.QWidget):
     lineEditMeas: QtWidgets.QLineEdit
     influxUpdateButton: QtWidgets.QPushButton
     influxTestIndicator: QtWidgets.QLabel
-    logIntervalSpinBox: QtWidgets.QSpinBox
+    logIntervalSpinBox: QtWidgets.QDoubleSpinBox
     logPushButton: QtWidgets.QPushButton
 
     def __init__(self, *args, **kwargs) -> None:
@@ -54,12 +55,6 @@ class LoggingPanel(QtWidgets.QWidget):
 
         self.logParametersToolButton.setPopupMode(QtWidgets.QToolButton.InstantPopup)
         self.loggedParametersMenu = LoggedParametersMenu()
-
-    def on_connection_established(self) -> None:
-        self.parameters = self.app.parameters
-        self.control = self.app.control
-
-        self.loggedParametersMenu.create_menu_entries(self.parameters)
         self.logParametersToolButton.setMenu(self.loggedParametersMenu)
 
         self.loggedParametersMenu.item_clicked.connect(
@@ -68,6 +63,12 @@ class LoggingPanel(QtWidgets.QWidget):
         self.logPushButton.clicked.connect(self.on_logging_button_clicked)
         self.influxUpdateButton.clicked.connect(self.on_influx_update_button_clicked)
         self.influx_credentials_update.connect(self.on_influxdb_credentials_updated)
+
+    def on_connection_established(self) -> None:
+        self.parameters = self.app.parameters
+        self.control = self.app.control
+
+        self.loggedParametersMenu.create_menu_entries(self.parameters)
 
         # getting the influxdb credentials from the remote
         credentials = self.control.exposed_get_influxdb_credentials()
@@ -85,7 +86,9 @@ class LoggingPanel(QtWidgets.QWidget):
         # getting the logging status from the remote
         log_status = self.control.exposed_get_logging_status()
         button_text = STOP_LOG_BUTTON_TEXT if log_status else START_LOG_BUTTON_TEXT
+        self.logPushButton.blockSignals(True)
         self.logPushButton.setChecked(log_status)
+        self.logPushButton.blockSignals(False)
         self.logPushButton.setText(button_text)
         self.logIntervalSpinBox.setEnabled(not log_status)
 
@@ -94,25 +97,42 @@ class LoggingPanel(QtWidgets.QWidget):
 
     def on_logging_button_clicked(self) -> None:
         if self.logPushButton.isChecked():
-            self.control.exposed_start_logging(self.logIntervalSpinBox.value())
+            try:
+                self.control.exposed_start_logging(self.logIntervalSpinBox.value())
+            except Exception as exc:
+                logger.exception("Failed to start InfluxDB logging")
+                self.logPushButton.blockSignals(True)
+                self.logPushButton.setChecked(False)
+                self.logPushButton.blockSignals(False)
+                self.logPushButton.setText(START_LOG_BUTTON_TEXT)
+                self.logIntervalSpinBox.setEnabled(True)
+                error_dialog(self, f"Failed to start logging:\n{exc}")
+                return
             self.logPushButton.setText(STOP_LOG_BUTTON_TEXT)
             self.logIntervalSpinBox.setEnabled(False)
         else:
-            self.control.exposed_stop_logging()
+            try:
+                self.control.exposed_stop_logging()
+            except Exception as exc:
+                logger.exception("Failed to stop InfluxDB logging")
+                error_dialog(self, f"Failed to stop logging:\n{exc}")
             self.logPushButton.setText(START_LOG_BUTTON_TEXT)
             self.logIntervalSpinBox.setEnabled(True)
 
     def on_influx_update_button_clicked(self) -> None:
         credentials = InfluxDBCredentials(
-            url=self.lineEditURL.text(),
-            org=self.lineEditOrg.text(),
-            token=self.lineEditToken.text(),
-            bucket=self.lineEditBucket.text(),
-            measurement=self.lineEditMeas.text(),
+            url=self.lineEditURL.text().strip(),
+            org=self.lineEditOrg.text().strip(),
+            token=self.lineEditToken.text().strip(),
+            bucket=self.lineEditBucket.text().strip(),
+            measurement=self.lineEditMeas.text().strip(),
         )
-        (success, message) = self.control.exposed_update_influxdb_credentials(
-            credentials
-        )
+        try:
+            (success, message) = self.control.exposed_update_influxdb_credentials(
+                credentials
+            )
+        except Exception as exc:
+            success, message = False, str(exc)
         update_msg = f"Update of InfluxDB credentials successful: {success}: {message}"
         logger.info(update_msg)
         self.influx_credentials_update.emit(success, message)
@@ -138,6 +158,7 @@ class LoggedParametersMenu(QtWidgets.QMenu):
 
     def __init__(self, *args, **kwargs) -> None:
         super(LoggedParametersMenu, self).__init__(*args, **kwargs)
+        self.triggered.connect(self.on_item_selected)
 
     def create_menu_entries(self, parameters: RemoteParameters) -> None:
         # remove all previous actions that might be present from a previous connection
@@ -150,7 +171,6 @@ class LoggedParametersMenu(QtWidgets.QMenu):
                 action = QtWidgets.QAction(name, parent=self, checkable=True)  # type: ignore[call-overload] # noqa: E501
                 action.setChecked(param.log)
                 self.addAction(action)
-        self.triggered.connect(self.on_item_selected)
 
     def on_item_selected(self, action: QtWidgets.QAction) -> None:
         param_name = action.text()

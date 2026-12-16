@@ -1,0 +1,17 @@
+[Unit]
+Description=Linien RS485 Modbus-RTU Bridge Service
+Wants=linien-server.service
+After=linien-server.service
+
+[Service]
+Environment=LINIEN_MODBUS_PORT=/dev/ttyUSB0
+Environment=LINIEN_MODBUS_BAUDRATE=115200
+Environment=LINIEN_MODBUS_SLAVE_ID=1
+Environment=LINIEN_MODBUS_PARITY=N
+Environment=LINIEN_MODBUS_RS485_RTS=0
+ExecStart=/bin/sh -c 'exec linien-server modbus --port "$LINIEN_MODBUS_PORT" --baudrate "$LINIEN_MODBUS_BAUDRATE" --slave-id "$LINIEN_MODBUS_SLAVE_ID" --parity "$LINIEN_MODBUS_PARITY" --rs485-rts "$LINIEN_MODBUS_RS485_RTS"'
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

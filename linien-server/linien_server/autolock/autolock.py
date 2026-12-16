@@ -19,6 +19,7 @@ import logging
 import pickle
 from threading import RLock
 from time import time
+from typing import Any, Optional
 
 import numpy as np
 from linien_common.common import (
@@ -54,20 +55,20 @@ class Autolock:
         self.control = control
         self.parameters = parameters
 
-        self.first_error_signal = None
-        self.first_error_signal_rolled = None
+        self.first_error_signal: Optional[np.ndarray] = None
+        self.first_error_signal_rolled: Optional[np.ndarray] = None
         self.parameters.autolock_running.value = False
         self.parameters.autolock_retrying.value = False
 
         self.should_watch_lock = False
         self.auto_offset = True
         self.auto_detected = False
-        self.autolock_mode_detector = None
-        self.watcher = None
+        self.autolock_mode_detector: Optional[AutolockAlgorithmSelector] = None
+        self.watcher: Optional[LockWatcher] = None
         self.line_amplitude = 0.0
         self.central_y = 0
         self._data_listener_added = False
-        self._lock_timeout_start = None
+        self._lock_timeout_start: Optional[float] = None
         self._failed_relock_attempts = 0
         self._stopped = False
         # the autolock is driven by the acquisition thread (new data) and by the ping
@@ -76,7 +77,7 @@ class Autolock:
 
         self.reset_properties()
 
-        self.algorithm = None
+        self.algorithm: Any = None
 
     def reset_properties(self):
         # we check each parameter before setting it because otherwise this may crash the
@@ -137,27 +138,28 @@ class Autolock:
             self.additional_spectra = additional_spectra or []
 
             (
-                self.first_error_signal,
-                self.first_error_signal_rolled,
+                first_err,
+                first_err_rolled,
                 self.line_width,
                 self.peak_idxs,
             ) = self.record_first_error_signal(spectrum, auto_offset)
+            self.first_error_signal = first_err
+            self.first_error_signal_rolled = first_err_rolled
 
             # half peak-to-peak amplitude of the target line, used for lock detection
-            self.line_amplitude = get_line_amplitude(
-                self.first_error_signal, self.peak_idxs
-            )
+            self.line_amplitude = get_line_amplitude(first_err, self.peak_idxs)
 
             try:
-                self.autolock_mode_detector = AutolockAlgorithmSelector(
+                detector = AutolockAlgorithmSelector(
                     self.parameters.autolock_mode_preference.value,
                     spectrum,
                     additional_spectra,
                     self.line_width,
                 )
+                self.autolock_mode_detector = detector
 
-                if self.autolock_mode_detector.done:
-                    self.start_autolock(self.autolock_mode_detector.mode)
+                if detector.done:
+                    self.start_autolock(detector.mode)
 
             except SpectrumUncorrelatedException:
                 # This may happen if `additional_spectra` contain uncorrelated data.
