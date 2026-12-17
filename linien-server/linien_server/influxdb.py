@@ -57,12 +57,17 @@ class InfluxDBLogger:
                 self._client.close()
             except Exception:
                 pass
-        self._client = InfluxDBClient(
-            url=self.credentials.url,
-            token=self.credentials.token,
-            org=self.credentials.org,
-        )
-        self.write_api = self._client.write_api(write_options=SYNCHRONOUS)
+            self._client = None
+        self.write_api: Any = None
+        try:
+            self._client = InfluxDBClient(
+                url=self.credentials.url,
+                token=self.credentials.token,
+                org=self.credentials.org,
+            )
+            self.write_api = self._client.write_api(write_options=SYNCHRONOUS)
+        except Exception:
+            logger.exception("Failed to initialize InfluxDB client")
 
     def is_running(self) -> bool:
         return (
@@ -158,6 +163,8 @@ class InfluxDBLogger:
         self, credentials: InfluxDBCredentials, fields: dict[str, ParameterValues]
     ) -> None:
         """Write data to the database"""
+        if self.write_api is None:
+            raise ConnectionError("InfluxDB client is not initialized")
         self.write_api.write(
             bucket=credentials.bucket,
             org=credentials.org,

@@ -45,16 +45,20 @@ def copy_modbus_systemd_service_file() -> None:
 
 def ensure_default_auth_hash(username: str = "root", password: str = "root") -> None:
     """Create default RPyC auth hash file if missing so local bridge can authenticate offline."""
-    from linien_common.communication import (
-        hash_username_and_password,
-        write_hash_to_file,
-    )
-    from linien_common.config import HASH_FILE_NAME, USER_DATA_PATH
+    try:
+        from linien_common.communication import (
+            HASH_FILE_NAME,
+            hash_username_and_password,
+            write_hash_to_file,
+        )
+        from linien_common.config import USER_DATA_PATH
 
-    hash_file = USER_DATA_PATH / HASH_FILE_NAME
-    if not hash_file.exists():
-        write_hash_to_file(hash_username_and_password(username, password))
-        logger.info("Created default authentication hash at %s", hash_file)
+        hash_file = USER_DATA_PATH / HASH_FILE_NAME
+        if not hash_file.exists():
+            write_hash_to_file(hash_username_and_password(username, password))
+            logger.info("Created default authentication hash at %s", hash_file)
+    except Exception:
+        logger.exception("Failed to ensure default authentication hash")
 
 
 class LinienServerCLI:

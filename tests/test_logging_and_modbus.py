@@ -493,3 +493,26 @@ def test_extract_rtu_frame_handles_noise_and_split_chunks():
 
     assert extracted == [frame1, frame2]
     assert len(buf) == 0
+
+
+def test_ensure_default_auth_hash_creates_file(tmp_path, monkeypatch):
+    import linien_common.communication as comm
+    import linien_common.config as cfg
+    from linien_server.cli import ensure_default_auth_hash
+
+    monkeypatch.setattr(cfg, "USER_DATA_PATH", tmp_path)
+    monkeypatch.setattr(comm, "USER_DATA_PATH", tmp_path)
+
+    hash_file = tmp_path / comm.HASH_FILE_NAME
+    assert not hash_file.exists()
+
+    ensure_default_auth_hash("root", "root")
+    assert hash_file.exists()
+    expected = comm.hash_username_and_password("root", "root")
+    assert hash_file.read_text().strip() == expected
+
+    # Calling again must preserve existing custom hash
+    hash_file.write_text("custom_hash")
+    ensure_default_auth_hash("root", "root")
+    assert hash_file.read_text().strip() == "custom_hash"
+
